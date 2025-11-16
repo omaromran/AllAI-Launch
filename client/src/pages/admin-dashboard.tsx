@@ -1,108 +1,95 @@
-import { useState } from "react";
-import { useQuery, useMutation } from "@tanstack/react-query";
-import { useLocation } from "wouter";
+import { useQuery } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Button } from "@/components/ui/button";
-import { AlertTriangle, CheckCircle, Clock, Wrench, Bell, Calendar } from "lucide-react";
-import { LiveNotification } from "@/components/ui/live-notification";
 import { useAuth } from "@/hooks/useAuth";
-import { useToast } from "@/hooks/use-toast";
-import { isUnauthorizedError } from "@/lib/authUtils";
 import Header from "@/components/layout/header";
 import Sidebar from "@/components/layout/sidebar";
-import CasesWidget from "@/components/widgets/cases-widget";
-import RemindersWidget from "@/components/widgets/reminders-widget";
-import NotificationsWidget from "@/components/widgets/notifications-widget";
-import ReminderForm from "@/components/forms/reminder-form";
-import type { SmartCase, Property, OwnershipEntity, Unit, Reminder, Notification } from "@shared/schema";
-import { apiRequest, queryClient } from "@/lib/queryClient";
+import { LiveNotification } from "@/components/ui/live-notification";
+import { Building, Building2, Users, DollarSign, TrendingUp, UserCog } from "lucide-react";
+import { useLocation } from "wouter";
+import { ChartContainer, ChartTooltip, ChartTooltipContent } from "@/components/ui/chart";
+import { Bar, BarChart, CartesianGrid, XAxis, YAxis, Legend, ResponsiveContainer } from "recharts";
+import { formatCurrency } from "@/lib/formatters";
+
+interface Landlord {
+  id: string;
+  name: string;
+  ownerId: string;
+  owner: {
+    id: string;
+    email: string | null;
+    firstName: string | null;
+    lastName: string | null;
+  } | null;
+  propertyCount: number;
+  tenantCount: number;
+  earnings: number;
+  createdAt: Date | null;
+}
+
+interface ChartData {
+  months: string[];
+  data: Array<{
+    month: string;
+    landlords: number;
+    properties: number;
+  }>;
+}
+
+interface Employee {
+  id: string;
+  email: string | null;
+  firstName: string | null;
+  lastName: string | null;
+  phone: string | null;
+  profileImageUrl: string | null;
+  createdAt: Date | null;
+  orgId: string;
+  orgName: string;
+  role: string;
+  memberCreatedAt: Date | null;
+}
 
 export default function AdminDashboard() {
-  const [, setLocation] = useLocation();
   const { user } = useAuth();
-  const { toast } = useToast();
-  const [showReminderForm, setShowReminderForm] = useState(false);
+  const [, setLocation] = useLocation();
 
-  const { data: allCases = [] } = useQuery<SmartCase[]>({
-    queryKey: ['/api/cases'],
-    enabled: true
-  });
-
-  const { data: properties } = useQuery<Property[]>({
-    queryKey: ["/api/properties"],
+  const { data: landlords = [], isLoading: landlordsLoading } = useQuery<Landlord[]>({
+    queryKey: ["/api/admin/landlords"],
     retry: false,
   });
 
-  const { data: entities } = useQuery<OwnershipEntity[]>({
-    queryKey: ["/api/entities"],
+  const { data: employees = [], isLoading: employeesLoading } = useQuery<Employee[]>({
+    queryKey: ["/api/admin/employees"],
     retry: false,
   });
 
-  const { data: units } = useQuery<Unit[]>({
-    queryKey: ["/api/units"],
+  const { data: chartData, isLoading: chartLoading } = useQuery<ChartData>({
+    queryKey: ["/api/admin/stats/chart"],
     retry: false,
   });
 
-  const { data: reminders } = useQuery<Reminder[]>({
-    queryKey: ["/api/reminders"],
-    retry: false,
-  });
+  // Calculate totals
+  const totalLandlords = landlords.length;
+  const totalProperties = landlords.reduce((sum, landlord) => sum + landlord.propertyCount, 0);
+  const totalTenants = landlords.reduce((sum, landlord) => sum + landlord.tenantCount, 0);
+  const totalEmployees = employees.length;
 
-  const { data: notifications } = useQuery<Notification[]>({
-    queryKey: ["/api/notifications"],
-    retry: false,
-  });
-
-  const unassignedCases = allCases.filter(c => !c.assignedContractorId);
-  const urgentCases = allCases.filter(c => c.priority && ['High', 'Urgent'].includes(c.priority));
-  const newCases = allCases.filter(c => c.status === 'New');
-  
-  const now = new Date();
-  const overdueReminders = reminders?.filter(r => 
-    r.dueAt && new Date(r.dueAt) <= now && !r.completedAt
-  ) || [];
-  
-  const unreadNotifications = notifications?.filter(n => !n.isRead) || [];
-
-  const createReminderMutation = useMutation({
-    mutationFn: async (data: any) => {
-      const response = await apiRequest("POST", "/api/reminders", data);
-      return response.json();
+  const chartConfig = {
+    landlords: {
+      label: "Landlords",
+      color: "hsl(var(--chart-1))",
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/reminders"] });
-      setShowReminderForm(false);
-      toast({
-        title: "Success",
-        description: "Reminder created successfully",
-      });
+    properties: {
+      label: "Properties",
+      color: "hsl(var(--chart-2))",
     },
-    onError: (error) => {
-      if (isUnauthorizedError(error as Error)) {
-        toast({
-          title: "Unauthorized",
-          description: "You are logged out. Logging in again...",
-          variant: "destructive",
-        });
-        setTimeout(() => {
-          window.location.href = "/api/login";
-        }, 500);
-        return;
-      }
-      toast({
-        title: "Error",
-        description: "Failed to create reminder",
-        variant: "destructive",
-      });
-    },
-  });
+  };
 
   return (
     <div className="min-h-screen bg-background flex" data-testid="page-admin-dashboard">
       <Sidebar />
       <div className="flex-1 flex flex-col">
-        <Header title="Admin Dashboard" />
+        <Header title="" />
 
         <main className="flex-1 overflow-auto p-6">
           <div className="max-w-7xl mx-auto space-y-6">
@@ -112,98 +99,133 @@ export default function AdminDashboard() {
                   Admin Dashboard
                 </h1>
                 <p className="text-muted-foreground mt-2">
-                  Monitor and manage maintenance cases, contractors, and system performance
+                  System overview and landlord management
                 </p>
               </div>
             </div>
 
+            {/* Summary Cards */}
             <div className="grid grid-cols-1 md:grid-cols-4 gap-6 mb-8">
               <Card 
                 className="cursor-pointer hover:bg-accent transition-colors active:scale-[0.98]"
-                onClick={() => setLocation('/maintenance')}
+                onClick={() => setLocation('/landlords')}
               >
                 <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                  <CardTitle className="text-sm font-medium">Maintenance</CardTitle>
-                  <Wrench className="h-4 w-4 text-muted-foreground" />
+                  <CardTitle className="text-sm font-medium">Landlords</CardTitle>
+                  <Building2 className="h-4 w-4 text-muted-foreground" />
                 </CardHeader>
                 <CardContent>
-                  <div className="text-2xl font-bold" data-testid="text-total-cases">
-                    {allCases.length}
+                  <div className="text-2xl font-bold" data-testid="text-total-landlords">
+                    {landlordsLoading ? "—" : totalLandlords}
                   </div>
                   <p className="text-xs text-muted-foreground">
-                    Active maintenance cases
+                    Total landlords
                   </p>
                 </CardContent>
               </Card>
 
               <Card 
                 className="cursor-pointer hover:bg-accent transition-colors active:scale-[0.98]"
-                onClick={() => setLocation('/maintenance')}
+                onClick={() => setLocation('/properties')}
               >
                 <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                  <CardTitle className="text-sm font-medium">Unassigned</CardTitle>
-                  <Wrench className="h-4 w-4 text-orange-500" />
+                  <CardTitle className="text-sm font-medium">Properties</CardTitle>
+                  <Building className="h-4 w-4 text-blue-500" />
                 </CardHeader>
                 <CardContent>
-                  <div className="text-2xl font-bold text-orange-600" data-testid="text-unassigned-cases">
-                    {unassignedCases.length}
+                  <div className="text-2xl font-bold text-blue-600" data-testid="text-total-properties">
+                    {landlordsLoading ? "—" : totalProperties}
                   </div>
                   <p className="text-xs text-muted-foreground">
-                    Need contractor assignment
+                    Total properties
                   </p>
                 </CardContent>
               </Card>
 
               <Card 
                 className="cursor-pointer hover:bg-accent transition-colors active:scale-[0.98]"
-                onClick={() => setLocation('/reminders')}
+                onClick={() => setLocation('/tenants')}
               >
                 <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                  <CardTitle className="text-sm font-medium">Reminders</CardTitle>
-                  <Calendar className="h-4 w-4 text-blue-500" />
+                  <CardTitle className="text-sm font-medium">Tenants</CardTitle>
+                  <Users className="h-4 w-4 text-green-500" />
                 </CardHeader>
                 <CardContent>
-                  <div className="text-2xl font-bold text-blue-600" data-testid="text-reminders">
-                    {overdueReminders.length}
+                  <div className="text-2xl font-bold text-green-600" data-testid="text-total-tenants">
+                    {landlordsLoading ? "—" : totalTenants}
                   </div>
                   <p className="text-xs text-muted-foreground">
-                    Overdue items
+                    Total tenants
                   </p>
                 </CardContent>
               </Card>
 
               <Card 
                 className="cursor-pointer hover:bg-accent transition-colors active:scale-[0.98]"
+                onClick={() => setLocation('/employees')}
               >
                 <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                  <CardTitle className="text-sm font-medium">Notifications</CardTitle>
-                  <Bell className="h-4 w-4 text-purple-500" />
+                  <CardTitle className="text-sm font-medium">Employees</CardTitle>
+                  <UserCog className="h-4 w-4 text-purple-500" />
                 </CardHeader>
                 <CardContent>
-                  <div className="text-2xl font-bold text-purple-600" data-testid="text-notifications">
-                    {unreadNotifications.length}
+                  <div className="text-2xl font-bold text-purple-600" data-testid="text-total-employees">
+                    {employeesLoading ? "—" : totalEmployees}
                   </div>
                   <p className="text-xs text-muted-foreground">
-                    Unread messages
+                    Total employees
                   </p>
                 </CardContent>
               </Card>
             </div>
 
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              <div className="h-[calc(100vh-28rem)]">
-                <CasesWidget />
-              </div>
-
-              <div className="flex flex-col gap-6 h-[calc(100vh-28rem)]">
-                <div className="flex-1 min-h-0">
-                  <RemindersWidget onCreateReminder={() => setShowReminderForm(true)} />
-                </div>
-                <div className="flex-1 min-h-0">
-                  <NotificationsWidget />
-                </div>
-              </div>
-            </div>
+            {/* Chart Section */}
+            <Card className="mb-8">
+              <CardHeader>
+                <CardTitle>Growth Overview - Last 12 Months</CardTitle>
+              </CardHeader>
+              <CardContent>
+                {chartLoading ? (
+                  <div className="h-[400px] flex items-center justify-center">
+                    <div className="text-muted-foreground">Loading chart data...</div>
+                  </div>
+                ) : chartData && chartData.data.length > 0 ? (
+                  <ChartContainer config={chartConfig} className="h-[400px]">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart data={chartData.data}>
+                        <CartesianGrid strokeDasharray="3 3" />
+                        <XAxis 
+                          dataKey="month" 
+                          tick={{ fontSize: 12 }}
+                          angle={-45}
+                          textAnchor="end"
+                          height={80}
+                        />
+                        <YAxis tick={{ fontSize: 12 }} />
+                        <ChartTooltip content={<ChartTooltipContent />} />
+                        <Legend />
+                        <Bar 
+                          dataKey="landlords" 
+                          fill={chartConfig.landlords.color}
+                          name="Landlords Added"
+                          radius={[4, 4, 0, 0]}
+                        />
+                        <Bar 
+                          dataKey="properties" 
+                          fill={chartConfig.properties.color}
+                          name="Properties Added"
+                          radius={[4, 4, 0, 0]}
+                        />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </ChartContainer>
+                ) : (
+                  <div className="h-[400px] flex items-center justify-center">
+                    <div className="text-muted-foreground">No data available</div>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
           </div>
         </main>
       </div>
@@ -214,22 +236,6 @@ export default function AdminDashboard() {
           userId={user.id}
         />
       )}
-
-      <Dialog open={showReminderForm} onOpenChange={setShowReminderForm}>
-        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle>Create Reminder</DialogTitle>
-          </DialogHeader>
-          <ReminderForm 
-            properties={properties || []}
-            entities={entities || []}
-            units={units || []}
-            onSubmit={(data) => createReminderMutation.mutate(data)}
-            onCancel={() => setShowReminderForm(false)}
-            isLoading={createReminderMutation.isPending}
-          />
-        </DialogContent>
-      </Dialog>
     </div>
   );
 }

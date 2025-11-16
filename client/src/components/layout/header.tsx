@@ -62,7 +62,7 @@ export default function Header({ title }: HeaderProps) {
           variant: "destructive",
         });
         setTimeout(() => {
-          window.location.href = "/api/login";
+          window.location.href = "/login";
         }, 500);
         return;
       }
@@ -78,7 +78,7 @@ export default function Header({ title }: HeaderProps) {
     <>
       <header className="h-16 bg-card border-b border-border flex items-center justify-between px-6" data-testid="header">
         <div className="flex items-center space-x-4">
-          <h1 className="text-2xl font-bold text-foreground" data-testid="text-header-title">{title}</h1>
+          {title && <h1 className="text-2xl font-bold text-foreground" data-testid="text-header-title">{title}</h1>}
           <span className="text-sm text-muted-foreground" data-testid="text-welcome">
             Welcome back, {user?.firstName || "User"}
           </span>
@@ -86,7 +86,7 @@ export default function Header({ title }: HeaderProps) {
         
         <div className="flex items-center space-x-4">
           {/* Role Switcher */}
-          {user && <RoleSwitcher />}
+          {/* {user && <RoleSwitcher />} */}
           
           {/* Search */}
           <div className="relative">

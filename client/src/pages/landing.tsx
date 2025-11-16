@@ -1,6 +1,6 @@
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Building, Users, Wrench, Receipt, Bell, Shield } from "lucide-react";
+import { Building, Users, Wrench, Receipt, Bell, Shield, UserPlus } from "lucide-react";
 
 export default function Landing() {
   return (
@@ -14,9 +14,14 @@ export default function Landing() {
             </div>
             <span className="text-xl font-bold text-foreground">AllAI Property</span>
           </div>
+          <div className="flex gap-2">
+            <Button variant="outline" asChild>
+              <a href="/login/landlord">Landlord Login</a>
+            </Button>
           <Button asChild data-testid="button-login">
-            <a href="/api/login">Sign In</a>
+              <a href="/login">Sign In</a>
           </Button>
+          </div>
         </div>
       </header>
 
@@ -31,9 +36,14 @@ export default function Landing() {
             Never miss another important task. Track properties, manage tenants, monitor maintenance, 
             and get AI-powered insights with our intuitive property management platform.
           </p>
+          <div className="flex flex-col sm:flex-row gap-4 justify-center items-center">
           <Button size="lg" asChild className="text-lg px-8 py-3" data-testid="button-get-started">
-            <a href="/api/login">Get Started Free</a>
+              <a href="/login/landlord">Get Started as Landlord</a>
+            </Button>
+            <Button size="lg" variant="outline" asChild className="text-lg px-8 py-3">
+              <a href="/login">Other Roles</a>
           </Button>
+          </div>
         </div>
       </section>
 
@@ -129,9 +139,17 @@ export default function Landing() {
           <p className="text-xl text-muted-foreground mb-8 max-w-2xl mx-auto">
             Join thousands of part-time landlords who trust AllAI Property to keep them organized and profitable.
           </p>
+          <div className="flex flex-col sm:flex-row gap-4 justify-center items-center mb-8">
           <Button size="lg" asChild className="text-lg px-8 py-3" data-testid="button-start-now">
-            <a href="/api/login">Start Managing Today</a>
+              <a href="/login/landlord">Start as Landlord</a>
+            </Button>
+            <Button size="lg" variant="outline" asChild className="text-lg px-8 py-3">
+              <a href="/login/contractor">Contractor Login</a>
+            </Button>
+            <Button size="lg" variant="outline" asChild className="text-lg px-8 py-3">
+              <a href="/login/tenant">Tenant Login</a>
           </Button>
+          </div>
         </div>
       </section>
 

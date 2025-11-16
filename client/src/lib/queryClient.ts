@@ -1,5 +1,32 @@
 import { QueryClient, QueryFunction } from "@tanstack/react-query";
 
+// JWT token storage key
+const JWT_TOKEN_KEY = "admin_jwt_token";
+
+/**
+ * Get JWT token from localStorage
+ */
+export function getJwtToken(): string | null {
+  if (typeof window === "undefined") return null;
+  return localStorage.getItem(JWT_TOKEN_KEY);
+}
+
+/**
+ * Store JWT token in localStorage
+ */
+export function setJwtToken(token: string): void {
+  if (typeof window === "undefined") return;
+  localStorage.setItem(JWT_TOKEN_KEY, token);
+}
+
+/**
+ * Remove JWT token from localStorage
+ */
+export function removeJwtToken(): void {
+  if (typeof window === "undefined") return;
+  localStorage.removeItem(JWT_TOKEN_KEY);
+}
+
 async function throwIfResNotOk(res: Response) {
   if (!res.ok) {
     const text = (await res.text()) || res.statusText;
@@ -12,11 +39,24 @@ export async function apiRequest(
   url: string,
   data?: unknown | undefined,
 ): Promise<Response> {
+  // Get JWT token if available
+  const token = getJwtToken();
+  const headers: Record<string, string> = {};
+  
+  if (data) {
+    headers["Content-Type"] = "application/json";
+  }
+  
+  // Add JWT token to Authorization header if available
+  if (token) {
+    headers["Authorization"] = `Bearer ${token}`;
+  }
+
   const res = await fetch(url, {
     method,
-    headers: data ? { "Content-Type": "application/json" } : {},
+    headers,
     body: data ? JSON.stringify(data) : undefined,
-    credentials: "include",
+    credentials: "include", // Still include for session-based auth (non-admin users)
   });
 
   await throwIfResNotOk(res);
@@ -29,11 +69,25 @@ export const getQueryFn: <T>(options: {
 }) => QueryFunction<T> =
   ({ on401: unauthorizedBehavior }) =>
   async ({ queryKey }) => {
+    // Get JWT token if available
+    const token = getJwtToken();
+    const headers: Record<string, string> = {};
+    
+    // Add JWT token to Authorization header if available
+    if (token) {
+      headers["Authorization"] = `Bearer ${token}`;
+    }
+
     const res = await fetch(queryKey.join("/") as string, {
-      credentials: "include",
+      headers,
+      credentials: "include", // Still include for session-based auth (non-admin users)
     });
 
     if (unauthorizedBehavior === "returnNull" && res.status === 401) {
+      // Clear token if unauthorized
+      if (token) {
+        removeJwtToken();
+      }
       return null;
     }
 

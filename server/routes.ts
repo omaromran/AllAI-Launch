@@ -1,11 +1,12 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
-import { setupAuth, isAuthenticated } from "./replitAuth";
+import { setupAuth, isAuthenticated } from "./auth";
+import { findUserByEmail, hashPassword } from "./utils/authHelpers";
 import { ObjectStorageService } from "./objectStorage";
 import { db } from "./db";
-import { users, organizationMembers } from "@shared/schema";
-import { eq } from "drizzle-orm";
+import { users, organizationMembers, organizations, properties, units, transactions } from "@shared/schema";
+import { eq, and, sql, gte, lte, desc } from "drizzle-orm";
 import { 
   insertOrganizationSchema,
   insertOwnershipEntitySchema,
@@ -5914,6 +5915,327 @@ Consider:
     } catch (error) {
       console.error("Error checking availability:", error);
       res.status(500).json({ message: "Failed to check availability" });
+    }
+  });
+
+  // Admin endpoints - Get all landlords with stats
+  app.get('/api/admin/landlords', isAuthenticated, async (req: any, res) => {
+    try {
+      // Check if user is admin
+      const userId = req.user?.id;
+      if (userId !== "admin" && !(req.user as any)?.isAdmin) {
+        return res.status(403).json({ message: "Access denied. Admin only." });
+      }
+
+      // Get all organizations (landlords)
+      const allOrgs = await db.select().from(organizations);
+
+      // Get stats for each landlord
+      const landlordsWithStats = await Promise.all(
+        allOrgs.map(async (org) => {
+          // Get owner user
+          const owner = await db.select().from(users).where(eq(users.id, org.ownerId)).limit(1);
+          
+          // Count properties
+          const propertyCount = await db
+            .select({ count: sql<number>`count(*)` })
+            .from(properties)
+            .where(eq(properties.orgId, org.id));
+          
+          // Count units (tenants)
+          const unitCount = await db
+            .select({ count: sql<number>`count(*)` })
+            .from(units)
+            .innerJoin(properties, eq(units.propertyId, properties.id))
+            .where(eq(properties.orgId, org.id));
+          
+          // Calculate total earnings (sum of Income transactions)
+          const earnings = await db
+            .select({ total: sql<number>`coalesce(sum(${transactions.amount}), 0)` })
+            .from(transactions)
+            .where(
+              and(
+                eq(transactions.orgId, org.id),
+                eq(transactions.type, 'Income')
+              )
+            );
+
+          return {
+            id: org.id,
+            name: org.name,
+            ownerId: org.ownerId,
+            owner: owner[0] ? {
+              id: owner[0].id,
+              email: owner[0].email,
+              firstName: owner[0].firstName,
+              lastName: owner[0].lastName,
+            } : null,
+            propertyCount: Number(propertyCount[0]?.count || 0),
+            tenantCount: Number(unitCount[0]?.count || 0),
+            earnings: Number(earnings[0]?.total || 0),
+            createdAt: org.createdAt,
+          };
+        })
+      );
+
+      res.json(landlordsWithStats);
+    } catch (error) {
+      console.error("Error fetching landlords:", error);
+      res.status(500).json({ message: "Failed to fetch landlords" });
+    }
+  });
+
+  // Admin endpoints - Create landlord
+  app.post('/api/admin/landlords', isAuthenticated, async (req: any, res) => {
+    try {
+      // Check if user is admin
+      const userId = req.user?.id;
+      if (userId !== "admin" && !(req.user as any)?.isAdmin) {
+        return res.status(403).json({ message: "Access denied. Admin only." });
+      }
+
+      const { 
+        firstName, 
+        lastName, 
+        email, 
+        password, 
+        organizationName,
+        street,
+        city,
+        state,
+        zipCode,
+        phone,
+        idNumber
+      } = req.body;
+
+      if (!email || !password || !firstName || !lastName || !organizationName) {
+        return res.status(400).json({ message: "Email, password, first name, last name, and organization name are required" });
+      }
+
+      if (password.length < 8) {
+        return res.status(400).json({ message: "Password must be at least 8 characters" });
+      }
+
+      // Check if user already exists
+      const existingUser = await findUserByEmail(email);
+      if (existingUser) {
+        return res.status(400).json({ message: "Email already registered" });
+      }
+
+      // Hash password
+      const passwordHash = await hashPassword(password);
+
+      // Create user
+      const user = await storage.upsertUser({
+        email,
+        passwordHash,
+        firstName,
+        lastName,
+        phone: phone || null,
+      });
+
+      // Create organization for landlord
+      const org = await storage.createOrganization({
+        name: organizationName,
+        ownerId: user.id,
+      });
+
+      // Add user as admin member of organization
+      await db.insert(organizationMembers).values({
+        orgId: org.id,
+        userId: user.id,
+        role: "admin",
+      });
+
+      // TODO: Store address and ID number if needed (may need to add fields to organizations table or create separate table)
+
+      res.json({ 
+        message: "Landlord created successfully", 
+        landlord: {
+          id: org.id,
+          name: org.name,
+          ownerId: user.id,
+          owner: {
+            id: user.id,
+            email: user.email,
+            firstName: user.firstName,
+            lastName: user.lastName,
+          }
+        }
+      });
+    } catch (error: any) {
+      console.error("Error creating landlord:", error);
+      res.status(500).json({ message: error.message || "Failed to create landlord" });
+    }
+  });
+
+  // Admin endpoints - Get all employees
+  app.get('/api/admin/employees', isAuthenticated, async (req: any, res) => {
+    try {
+      // Check if user is admin
+      const userId = req.user?.id;
+      if (userId !== "admin" && !(req.user as any)?.isAdmin) {
+        return res.status(403).json({ message: "Access denied. Admin only." });
+      }
+
+      // Get all organization members (employees) with their user details and organization info
+      const employees = await db
+        .select({
+          id: users.id,
+          email: users.email,
+          firstName: users.firstName,
+          lastName: users.lastName,
+          phone: users.phone,
+          profileImageUrl: users.profileImageUrl,
+          createdAt: users.createdAt,
+          orgId: organizationMembers.orgId,
+          orgName: organizations.name,
+          role: organizationMembers.role,
+          memberCreatedAt: organizationMembers.createdAt,
+        })
+        .from(organizationMembers)
+        .innerJoin(users, eq(organizationMembers.userId, users.id))
+        .innerJoin(organizations, eq(organizationMembers.orgId, organizations.id))
+        .orderBy(desc(users.createdAt));
+
+      res.json(employees);
+    } catch (error) {
+      console.error("Error fetching employees:", error);
+      res.status(500).json({ message: "Failed to fetch employees" });
+    }
+  });
+
+  // Admin endpoints - Create employee
+  app.post('/api/admin/employees', isAuthenticated, async (req: any, res) => {
+    try {
+      // Check if user is admin
+      const userId = req.user?.id;
+      if (userId !== "admin" && !(req.user as any)?.isAdmin) {
+        return res.status(403).json({ message: "Access denied. Admin only." });
+      }
+
+      const { firstName, lastName, email, password, orgId, role, phone } = req.body;
+
+      if (!email || !password || !firstName || !lastName || !orgId || !role) {
+        return res.status(400).json({ message: "Email, password, first name, last name, organization, and role are required" });
+      }
+
+      if (password.length < 8) {
+        return res.status(400).json({ message: "Password must be at least 8 characters" });
+      }
+
+      // Verify organization exists
+      const org = await storage.getOrganization(orgId);
+      if (!org) {
+        return res.status(404).json({ message: "Organization not found" });
+      }
+
+      // Check if user already exists
+      const existingUser = await findUserByEmail(email);
+      if (existingUser) {
+        return res.status(400).json({ message: "Email already registered" });
+      }
+
+      // Hash password
+      const passwordHash = await hashPassword(password);
+
+      // Create user
+      const user = await storage.upsertUser({
+        email,
+        passwordHash,
+        firstName,
+        lastName,
+        phone: phone || null,
+      });
+
+      // Add user as member of organization
+      await db.insert(organizationMembers).values({
+        orgId: orgId,
+        userId: user.id,
+        role: role,
+      });
+
+      res.json({ 
+        message: "Employee created successfully", 
+        employee: {
+          id: user.id,
+          email: user.email,
+          firstName: user.firstName,
+          lastName: user.lastName,
+          phone: user.phone,
+          orgId: orgId,
+          role: role,
+        }
+      });
+    } catch (error: any) {
+      console.error("Error creating employee:", error);
+      res.status(500).json({ message: error.message || "Failed to create employee" });
+    }
+  });
+
+  // Admin endpoints - Get 12-month chart data
+  app.get('/api/admin/stats/chart', isAuthenticated, async (req: any, res) => {
+    try {
+      // Check if user is admin
+      const userId = req.user?.id;
+      if (userId !== "admin" && !(req.user as any)?.isAdmin) {
+        return res.status(403).json({ message: "Access denied. Admin only." });
+      }
+
+      // Calculate date range (last 12 months)
+      const now = new Date();
+      const twelveMonthsAgo = new Date();
+      twelveMonthsAgo.setMonth(twelveMonthsAgo.getMonth() - 12);
+
+      // Generate month labels for last 12 months
+      const months: string[] = [];
+      const monthData: Array<{ month: string; landlords: number; properties: number }> = [];
+      
+      for (let i = 11; i >= 0; i--) {
+        const date = new Date();
+        date.setMonth(date.getMonth() - i);
+        const monthLabel = date.toLocaleString('default', { month: 'short', year: 'numeric' });
+        months.push(monthLabel);
+        
+        const monthStart = new Date(date.getFullYear(), date.getMonth(), 1);
+        const monthEnd = new Date(date.getFullYear(), date.getMonth() + 1, 0, 23, 59, 59);
+
+        // Count landlords created in this month
+        const landlordsInMonth = await db
+          .select({ count: sql<number>`count(*)` })
+          .from(organizations)
+          .where(
+            and(
+              gte(organizations.createdAt, monthStart),
+              lte(organizations.createdAt, monthEnd)
+            )
+          );
+
+        // Count properties created in this month
+        const propertiesInMonth = await db
+          .select({ count: sql<number>`count(*)` })
+          .from(properties)
+          .where(
+            and(
+              gte(properties.createdAt, monthStart),
+              lte(properties.createdAt, monthEnd)
+            )
+          );
+
+        monthData.push({
+          month: monthLabel,
+          landlords: Number(landlordsInMonth[0]?.count || 0),
+          properties: Number(propertiesInMonth[0]?.count || 0),
+        });
+      }
+
+      res.json({
+        months,
+        data: monthData,
+      });
+    } catch (error) {
+      console.error("Error fetching chart stats:", error);
+      res.status(500).json({ message: "Failed to fetch chart stats" });
     }
   });
   

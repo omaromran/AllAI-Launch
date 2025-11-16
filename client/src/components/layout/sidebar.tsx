@@ -6,7 +6,8 @@ import { useRole } from "@/contexts/RoleContext";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import UserProfileForm from "@/components/forms/user-profile-form";
-import { Building, Home, Users, Wrench, Receipt, DollarSign, Bell, Settings, Building2, User, LogOut, ChevronDown, Calculator, ClipboardList, MessageSquare, ShieldCheck, Calendar } from "lucide-react";
+import { removeJwtToken } from "@/lib/queryClient";
+import { Building, Home, Users, Wrench, Receipt, DollarSign, Bell, Settings, Building2, User, LogOut, ChevronDown, Calculator, ClipboardList, MessageSquare, ShieldCheck, Calendar, UserCog } from "lucide-react";
 
 export default function Sidebar() {
   const [location] = useLocation();
@@ -14,8 +15,14 @@ export default function Sidebar() {
   const { currentRole } = useRole();
   const [showProfileModal, setShowProfileModal] = useState(false);
 
-  const adminNavigation = [
-    { name: "Dashboard", href: "/", icon: Home },
+  // Check if user is JWT-based admin (system admin)
+  const isSystemAdmin = user?.id === "admin" || (user as any)?.isAdmin;
+
+  // Full admin navigation (for landlord admin role)
+  const fullAdminNavigation = [
+    { name: "Dashboard", href: "/admin-dashboard", icon: Home },
+    { name: "Landlords", href: "/landlords", icon: Building2 },
+    { name: "Employees", href: "/employees", icon: UserCog },
     { name: "My Properties", href: "/properties", icon: Building },
     { name: "Entities", href: "/entities", icon: Building2 },
     { name: "Tenants", href: "/tenants", icon: Users },
@@ -29,6 +36,13 @@ export default function Sidebar() {
     { name: "Reminders", href: "/reminders", icon: Calendar },
   ];
 
+  // Simplified admin navigation (for system admin/JWT admin)
+  const systemAdminNavigation = [
+    { name: "Dashboard", href: "/admin-dashboard", icon: Home },
+    { name: "Landlords", href: "/landlords", icon: Building2 },
+    { name: "Employees", href: "/employees", icon: UserCog },
+  ];
+
   const contractorNavigation = [
     { name: "Dashboard", href: "/contractor-dashboard", icon: Home },
     { name: "My Jobs", href: "/maintenance", icon: Wrench },
@@ -40,11 +54,17 @@ export default function Sidebar() {
     { name: "My Requests", href: "/maintenance", icon: ClipboardList },
   ];
 
-  const navigation = currentRole === 'admin' 
-    ? adminNavigation 
-    : currentRole === 'contractor'
-    ? contractorNavigation
-    : tenantNavigation;
+  // Determine navigation based on role and admin type
+  let navigation;
+  if (currentRole === 'admin') {
+    // If system admin (JWT-based), show simplified navigation
+    // Otherwise show full admin navigation (for landlord admin role)
+    navigation = isSystemAdmin ? systemAdminNavigation : fullAdminNavigation;
+  } else if (currentRole === 'contractor') {
+    navigation = contractorNavigation;
+  } else {
+    navigation = tenantNavigation;
+  }
 
   const isActive = (path: string) => {
     if (path === "/" && location === "/") return true;
@@ -74,11 +94,23 @@ export default function Sidebar() {
               Edit Profile
             </DropdownMenuItem>
             <DropdownMenuSeparator />
-            <DropdownMenuItem asChild data-testid="menu-sign-out">
-              <a href="/api/logout" className="flex items-center">
-                <LogOut className="h-4 w-4 mr-2" />
-                Sign Out
-              </a>
+            <DropdownMenuItem 
+              data-testid="menu-sign-out"
+              onClick={async () => {
+                // Clear JWT token if admin user
+                const token = localStorage.getItem("admin_jwt_token");
+                if (token) {
+                  removeJwtToken();
+                  // Redirect to login
+                  window.location.href = "/login/admin";
+                } else {
+                  // For session-based users, use the logout endpoint
+                  window.location.href = "/api/auth/logout";
+                }
+              }}
+            >
+              <LogOut className="h-4 w-4 mr-2" />
+              Sign Out
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
